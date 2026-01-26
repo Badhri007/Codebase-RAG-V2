@@ -6,6 +6,8 @@ BASE_DIR = Path(__file__).parent
 PERSIST_DIR = os.getenv("PERSIST_DIR", str(BASE_DIR / "chroma_db"))
 REPOS_DIR = os.getenv("REPOS_DIR", str(BASE_DIR / "repos"))
 GRAPH_DIR = os.getenv("GRAPH_DIR", str(BASE_DIR / "graph_db"))
+BM25_DIR = str(BASE_DIR/"bm25_db")
+
 
 for d in [PERSIST_DIR, REPOS_DIR, GRAPH_DIR]:
     Path(d).mkdir(parents=True, exist_ok=True)

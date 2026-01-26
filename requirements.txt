@@ -17,3 +17,4 @@ tree-sitter-javascript
 tree-sitter-typescript
 tree-sitter-java
 tree-sitter-go
+rank-bm25

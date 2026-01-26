@@ -1,9 +1,11 @@
-"""Generic text-based parser for unsupported languages."""
+"""Generic parser for unsupported languages."""
+
+import re
 from typing import List
 from chunk import Chunk
 from config import CHUNK_SIZE
+from .utils import ParserUtils
 
-# Keywords to skip across all languages
 SKIP_NAMES = {
     'if', 'else', 'elif', 'for', 'while', 'switch', 'case', 'catch', 'try',
     'finally', 'return', 'throw', 'new', 'delete', 'typeof', 'instanceof',
@@ -13,47 +15,15 @@ SKIP_NAMES = {
     'true', 'false', 'null', 'undefined', 'nil', 'none', 'None', 'True', 'False',
     'void', 'int', 'float', 'double', 'string', 'bool', 'boolean', 'char',
     'public', 'private', 'protected', 'static', 'final', 'abstract', 'virtual',
-    'override', 'interface', 'struct', 'enum', 'trait', 'impl', 'type',
-    'def', 'fn', 'fun', 'func', 'proc', 'sub', 'lambda',
-    'and', 'or', 'not', 'is', 'are', 'has', 'have', 'get', 'set',
-    'print', 'println', 'printf', 'log', 'error', 'warn', 'debug',
 }
 
 
-def _is_valid_name(name: str) -> bool:
-    """Check if name is a valid identifier (not a keyword)."""
-    if not name:
-        return False
-    if name.lower() in SKIP_NAMES or name in SKIP_NAMES:
-        return False
-    if len(name) < 2:
-        return False
-    if not name[0].isalpha() and name[0] != '_':
-        return False
-    return True
-
-
 def parse_generic(content: str, file_path: str, language: str) -> List[Chunk]:
-    """
-    Fallback parser that splits code into chunks by logical boundaries.
-    Works for any language but without full AST understanding.
-    """
-    lines = content.split('\n')
+    """Fallback parser for unsupported languages."""
+    lines = ParserUtils.split_lines(content)
+    make_unique_id = ParserUtils.make_id_generator()
     chunks = []
-    seen_ids = set()
 
-    def make_unique_id(base_id: str) -> str:
-        if base_id not in seen_ids:
-            seen_ids.add(base_id)
-            return base_id
-        counter = 1
-        while f"{base_id}_{counter}" in seen_ids:
-            counter += 1
-        unique_id = f"{base_id}_{counter}"
-        seen_ids.add(unique_id)
-        return unique_id
-
-    # Try to find natural boundaries
     boundaries = _find_boundaries(lines, language)
 
     if boundaries and len(boundaries) > 1:
@@ -65,31 +35,25 @@ def parse_generic(content: str, file_path: str, language: str) -> List[Chunk]:
                 continue
 
             name = _extract_name(lines[start], language)
-            if not _is_valid_name(name):
+            if not name or name.lower() in SKIP_NAMES:
                 name = f"block_L{start + 1}"
 
             chunk_id = make_unique_id(f"{file_path}::block::{name}")
 
             chunks.append(Chunk(
-                id=chunk_id,
-                name=name,
-                type='block',
-                file=file_path,
-                start=start + 1,
-                end=end,
-                language=language,
-                code=code,
+                id=chunk_id, name=name, type='block',
+                file=file_path, start=start + 1, end=end,
+                language=language, code=code,
                 calls=_extract_simple_calls(code)
             ))
     else:
-        chunks = _chunk_by_size(content, file_path, language, seen_ids)
+        chunks = _chunk_by_size(content, file_path, language, lines, make_unique_id)
 
     return chunks
 
 
 def _find_boundaries(lines: List[str], language: str) -> List[int]:
     """Find logical code boundaries."""
-    import re
     boundaries = [0]
 
     patterns = {
@@ -101,8 +65,6 @@ def _find_boundaries(lines: List[str], language: str) -> List[int]:
         'php': [r'^function\s+\w+', r'^class\s+\w+', r'^interface\s+\w+'],
         'swift': [r'^func\s+\w+', r'^class\s+\w+', r'^struct\s+\w+', r'^protocol\s+\w+'],
         'kotlin': [r'^fun\s+\w+', r'^class\s+\w+', r'^interface\s+\w+', r'^object\s+\w+'],
-        'sql': [r'^CREATE\s+', r'^SELECT\s+', r'^INSERT\s+', r'^UPDATE\s+', r'^DELETE\s+'],
-        'bash': [r'^\w+\s*\(\)\s*\{', r'^function\s+\w+'],
     }
 
     lang_patterns = patterns.get(language, [])
@@ -110,7 +72,6 @@ def _find_boundaries(lines: List[str], language: str) -> List[int]:
     generic_patterns = [
         r'^(?:async\s+)?(?:def|function|func|fn|sub)\s+[a-zA-Z_]\w*',
         r'^(?:class|struct|interface|trait|impl)\s+[a-zA-Z_]\w*',
-        r'^(?:public|private|protected|static)\s+.*[a-zA-Z_]\w*\s*\(',
     ]
 
     all_patterns = lang_patterns + generic_patterns
@@ -128,53 +89,34 @@ def _find_boundaries(lines: List[str], language: str) -> List[int]:
 
 
 def _extract_name(line: str, language: str) -> str:
-    """Try to extract a name from a definition line."""
-    import re
-
+    """Extract name from definition line."""
     patterns = [
         r'(?:async\s+)?(?:def|function|func|fn)\s+([a-zA-Z_]\w*)',
         r'(?:class|struct|interface|trait)\s+([a-zA-Z_]\w*)',
-        r'(?:public|private|protected)?\s*(?:static)?\s*\w+\s+([a-zA-Z_]\w*)\s*\(',
     ]
 
     for pattern in patterns:
         match = re.search(pattern, line, re.IGNORECASE)
         if match:
-            name = match.group(1)
-            if _is_valid_name(name):
-                return name
+            return match.group(1)
 
     return ""
 
 
 def _extract_simple_calls(code: str) -> List[str]:
-    """Extract potential function calls using simple pattern."""
-    import re
-
+    """Extract function calls."""
     pattern = r'([a-zA-Z_]\w*)\s*\('
     matches = re.findall(pattern, code)
-
-    calls = [m for m in set(matches) if _is_valid_name(m)]
+    calls = [m for m in set(matches) if m and len(m) >= 2 and m not in SKIP_NAMES]
     return calls[:20]
 
 
-def _chunk_by_size(content: str, file_path: str, language: str, seen_ids: set) -> List[Chunk]:
-    """Split into fixed-size chunks with overlap."""
-    lines = content.split('\n')
+def _chunk_by_size(content: str, file_path: str, language: str,
+                   lines: List[str], make_unique_id) -> List[Chunk]:
+    """Split into fixed-size chunks."""
     chunks = []
-
-    def make_unique_id(base_id: str) -> str:
-        if base_id not in seen_ids:
-            seen_ids.add(base_id)
-            return base_id
-        counter = 1
-        while f"{base_id}_{counter}" in seen_ids:
-            counter += 1
-        unique_id = f"{base_id}_{counter}"
-        seen_ids.add(unique_id)
-        return unique_id
-
     i = 0
+
     while i < len(lines):
         chunk_lines = []
         size = 0
@@ -190,18 +132,12 @@ def _chunk_by_size(content: str, file_path: str, language: str, seen_ids: set) -
             if len(code.strip()) >= 50:
                 chunk_id = make_unique_id(f"{file_path}::block::L{start + 1}")
                 chunks.append(Chunk(
-                    id=chunk_id,
-                    name=f"block_L{start + 1}",
-                    type='block',
-                    file=file_path,
-                    start=start + 1,
-                    end=i,
-                    language=language,
-                    code=code,
+                    id=chunk_id, name=f"block_L{start + 1}", type='block',
+                    file=file_path, start=start + 1, end=i,
+                    language=language, code=code,
                     calls=_extract_simple_calls(code)
                 ))
 
-        # Overlap
         overlap_lines = min(5, len(chunk_lines) // 4)
         i -= overlap_lines
         if i <= start:

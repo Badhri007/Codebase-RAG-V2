@@ -11,6 +11,7 @@ from parsers import parse_file
 from graph import DependencyGraph
 from vectordb import VectorDB
 from llm import get_llm, LLMProvider
+from bm25 import BM25Retriever
 
 load_dotenv()
 
@@ -35,6 +36,7 @@ class RAGPipeline:
 
         self.current_repo: Optional[str] = None
         self.history: List[Dict] = []
+        self.bm25 = BM25Retriever()
 
         print(f"✓ Ready ({self.llm.name})")
 
@@ -60,14 +62,14 @@ class RAGPipeline:
 
         # Get files
         print("\n📂 Scanning files...")
-        files = self.git.get_files(repo_path)
-        print(f"  Found {len(files)} files")
+        relative_paths_for_all_files = self.git.get_files(repo_path)
+        print(f"  Found {len(relative_paths_for_all_files)} files")
 
         # Parse all files
         print("\n🔍 Parsing with AST...")
         all_chunks: List[Chunk] = []
 
-        for f in files:
+        for f in relative_paths_for_all_files:
             content = read_file(str(Path(repo_path) / f))
             if not content:
                 continue
@@ -88,8 +90,12 @@ class RAGPipeline:
         self.graph.save(repo_name)
 
         # Index in vector DB
-        print("\n💾 Indexing embeddings...")
+        print("\n💾 Indexing embeddings in vector db...")
         self.db.index(repo_name, all_chunks)
+
+        self.bm25.index(all_chunks)
+        self.bm25.save(repo_name)
+        print("Indexing using BM25 as well for keyword based search..")
 
         self.current_repo = repo_name
         print(f"\n✅ Done! {len(all_chunks)} chunks indexed")
@@ -102,6 +108,7 @@ class RAGPipeline:
 
         self.current_repo = repo_name
         self.graph.load(repo_name)
+        self.bm25.load(repo_name)
         print(f"✓ Loaded: {repo_name}")
         return True
 
@@ -120,10 +127,12 @@ class RAGPipeline:
             raise ValueError("No repository loaded. Call index() or load() first.")
 
         # 1. Vector search for seed chunks
-        search_results = self.db.search(self.current_repo, question, n=n_chunks)
+        search_results = self.hybrid_search(self.current_repo, question, k=n_chunks)
 
         if not search_results:
             return {'answer': "No relevant code found for your question.", 'diagram': None}
+
+        print(f"{len(search_results)} chunks retreived..")
 
         # 2. Map search results to graph and traverse
         seed_ids = [r['id'] for r in search_results if r['id'] in self.graph.chunks]
@@ -246,6 +255,7 @@ class RAGPipeline:
         """Delete a repository."""
         self.db.delete_repo(name)
         self.graph.delete(name)
+        self.bm25.delete(name)
         if self.current_repo == name:
             self.current_repo = None
 
@@ -257,3 +267,56 @@ class RAGPipeline:
             stats['graph_nodes'] = self.graph.graph.number_of_nodes()
             stats['graph_edges'] = self.graph.graph.number_of_edges()
         return stats
+
+    def hybrid_search(self, repo_name: str, query: str,
+                  k: int = 15, alpha: float = 0.5):
+      """
+      Combine vector and BM25 search results.
+
+      Args:
+          alpha: Weight for vector search (0-1). BM25 weight = 1-alpha
+      """
+      # Get vector search results
+      vector_results = self.db.search(repo_name, query, n=k*2)
+
+      # Get BM25 scores
+      bm25_scores = self.bm25.get_scores_only(query, k=k*2)
+
+      # Normalize scores to [0, 1]
+      def normalize_scores(scores_dict):
+          if not scores_dict:
+              return {}
+          max_score = max(scores_dict.values())
+          if max_score == 0:
+              return scores_dict
+          return {k: v/max_score for k, v in scores_dict.items()}
+
+      vector_scores = {r['id']: r['score'] for r in vector_results}
+      vector_scores = normalize_scores(vector_scores)
+      bm25_scores = normalize_scores(bm25_scores)
+
+      # Combine scores
+      all_ids = set(vector_scores.keys()) | set(bm25_scores.keys())
+      combined = {}
+
+      for chunk_id in all_ids:
+          v_score = vector_scores.get(chunk_id, 0)
+          b_score = bm25_scores.get(chunk_id, 0)
+          combined[chunk_id] = alpha * v_score + (1 - alpha) * b_score
+
+      # Sort and return top-k
+      ranked = sorted(combined.items(), key=lambda x: x[1], reverse=True)[:k]
+
+      # Get full chunk info from vector_results
+      chunk_map = {r['id']: r for r in vector_results}
+
+      results = []
+      for chunk_id, score in ranked:
+          if chunk_id in chunk_map:
+              result = chunk_map[chunk_id].copy()
+              result['score'] = score
+              result['vector_score'] = vector_scores.get(chunk_id, 0)
+              result['bm25_score'] = bm25_scores.get(chunk_id, 0)
+              results.append(result)
+
+      return results
