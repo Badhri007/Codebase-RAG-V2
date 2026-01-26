@@ -52,6 +52,21 @@ class ClaudeProvider(LLMProvider):
         )
         return response.content[0].text
 
+    def expand_query(self, query: str) -> List[str]:
+      """Generate 3 query variations using Claude."""
+
+      prompt = f'''Given: "{query}"
+  Generate 3 alternative search queries for code. Return only queries, one per line.'''
+
+      response = self.client.messages.create(
+          model=self.model,
+          max_tokens=200,
+          messages=[{"role": "user", "content": prompt}]
+      )
+
+      variations = [q.strip() for q in response.content[0].text.strip().split('\n') if q.strip()]
+      return [query] + variations[:3]
+
 
 class OpenAIProvider(LLMProvider):
     def __init__(self, model: str = None, api_key: str = None):
@@ -75,6 +90,21 @@ class OpenAIProvider(LLMProvider):
             max_tokens=4096
         )
         return response.choices[0].message.content
+
+    def expand_query(self, query: str) -> List[str]:
+      """Generate 3 query variations using Open AI."""
+
+      prompt = f'''Given: "{query}"
+  Generate 3 alternative search queries for code. Return only queries, one per line.'''
+
+      response = self.client.chat.completions.create(
+          model=self.model,
+          max_tokens=200,
+          messages=[{"role": "user", "content": prompt}]
+      )
+
+      variations = [q.strip() for q in response.content[0].text.strip().split('\n') if q.strip()]
+      return [query] + variations[:3]
 
 
 class GeminiProvider(LLMProvider):
@@ -105,6 +135,21 @@ class GeminiProvider(LLMProvider):
             )
         )
         return response.text
+
+    def expand_query(self, query: str) -> List[str]:
+      """Generate 3 query variations using Gemini."""
+
+      prompt = f'''Given: "{query}"
+  Generate 3 alternative search queries for code that is being used for this Q&A. based on overall context of the code, nothing innovative or outside this code context. Return only queries, one per line.'''
+
+      response = self.client.generate_content(
+          model=self.model,
+          max_tokens=200,
+          messages=[{"role": "user", "content": prompt}]
+      )
+
+      variations = [q.strip() for q in response.content[0].text.strip().split('\n') if q.strip()]
+      return [query] + variations[:3]
 
 
 class DeepSeekProvider(LLMProvider):

@@ -35,15 +35,16 @@ python cli.py chat
 ├── chunk.py            # Single Chunk dataclass
 ├── parsers/
 │   ├── __init__.py     # Parser factory
-│   ├── python_parser.py    # Python AST
-│   ├── javascript_parser.py # JS/TS/JSX (tree-sitter)
-│   ├── java_parser.py      # Java (tree-sitter)
-│   ├── go_parser.py        # Go (tree-sitter)
+│   ├── parse_python.py    # Python AST
+│   ├── parse_javascript.py # JS/TS/JSX (tree-sitter)
+│   ├── parse_java.py      # Java (tree-sitter)
+│   ├── parse_go.py        # Go (tree-sitter)
 │   └── generic_parser.py   # Fallback
 ├── graph.py            # Dependency graph
 ├── vectordb.py         # ChromaDB + embeddings
 ├── llm.py              # LLM providers
 └── rag.py              # Main pipeline
+|__ bm25.py             # Best Matching Index and Retreiver
 ```
 
 ## Core Data Structure

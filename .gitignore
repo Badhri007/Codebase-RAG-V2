@@ -1,3 +1,7 @@
 __pycache__/
 .venv/
 .env
+chroma_db/
+bm25_db/
+graph_db/
+repos/

@@ -109,6 +109,7 @@ with st.sidebar:
 
     # Advanced
     with st.expander("⚙️ Advanced"):
+        use_multi_query = st.sidebar.checkbox("Multi-Query Retrieval", value=True)
         n_chunks = st.slider("Chunks to retrieve", 5, 30, 15)
         diagram_height = st.slider("Diagram height", 300, 800, 500)
 
@@ -161,7 +162,7 @@ else:
         with st.chat_message("assistant"):
             with st.spinner("Analyzing..."):
                 try:
-                    result = st.session_state.rag.ask(prompt, n_chunks)
+                    result = st.session_state.rag.retrieve(prompt, n_chunks, use_multi_query=use_multi_query)
                     st.markdown(result['answer'])
 
                     if result.get('diagram'):

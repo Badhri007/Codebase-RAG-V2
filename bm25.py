@@ -30,11 +30,10 @@ class BM25Retriever:
         self.chunk_index = {}
 
         for chunk in chunks:
-            # Tokenize the embedding text
             tokens = self._tokenize(chunk.embedding_text())
             self.documents.append(tokens)
             self.doc_map.append(chunk.id)
-            self.chunk_index[chunk.id] = chunk  # Store chunk object for later retrieval
+            self.chunk_index[chunk.id] = chunk
 
         # Build BM25 index
         self.bm25 = BM25Okapi(self.documents)

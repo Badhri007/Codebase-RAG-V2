@@ -320,3 +320,47 @@ class RAGPipeline:
               results.append(result)
 
       return results
+
+    def retrieve_multi_query(self, query: str, k: int = 15) -> List[Dict]:
+      """Retrieve using multiple query variations."""
+
+      # Generate queries
+      queries = self.llm.expand_query(query)
+      print(f"Queries: {queries}")
+
+      # Search with each query
+      all_chunks = {}
+
+      for q in queries:
+          # Vector search
+          vector_results = self.db.search(self.current_repo, q, n=k*2)
+          for r in vector_results:
+              chunk_id = r['id']
+              if chunk_id not in all_chunks:
+                  all_chunks[chunk_id] = {'chunk': r, 'scores': []}
+              all_chunks[chunk_id]['scores'].append(r['score'])
+
+          # BM25 search
+          bm25_results = self.bm25.search(q, k=k*2)
+          for r in bm25_results:
+              chunk_id = r['id']
+              if chunk_id not in all_chunks:
+                  all_chunks[chunk_id] = {'chunk': r, 'scores': []}
+              all_chunks[chunk_id]['scores'].append(r['score'])
+
+      # Average scores and sort
+      for data in all_chunks.values():
+          data['final_score'] = sum(data['scores']) / len(data['scores'])
+
+      ranked = sorted(all_chunks.values(), key=lambda x: x['final_score'], reverse=True)
+
+      return [item['chunk'] for item in ranked[:k]]
+
+    def retrieve(self, query: str, k: int = 15, use_multi_query: bool = True):
+      """Main retrieve - choose simple or multi-query."""
+
+      if use_multi_query:
+          return self.retrieve_multi_query(query, k)
+      else:
+          # Your existing simple retrieval code
+          return self.ask(query, k)
